@@ -17,6 +17,14 @@ getent group render >/dev/null || groupadd --system render
 # started over SSH or VNC could not use the GPU
 usermod gemstone -G sudo,dialout,tty,video,render,i2c,gpio,spi
 
+# /dev/input/event* are root:input 0660 with no ACL. Under Xorg the server owns
+# them, but an eglfs kiosk opens them itself and would come up without input.
+# Kiosk only: the group lets any program of the user read every keystroke.
+if [[ "$DISTRO_TYPE" == "kiosk" ]]; then
+    getent group input >/dev/null || groupadd --system input
+    usermod gemstone -aG input
+fi
+
 if [[ "$DISTRO_TYPE" == "tablet" ]]; then
     echo "gemstone:4380" | chpasswd
 else
