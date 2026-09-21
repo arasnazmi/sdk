@@ -51,6 +51,10 @@ tasks:
     preconditions:
       - sh: '[ "{{ .DISTRO_TYPE }}" != "test" ] || [ "{{ .MACHINE }}" = "t3-gem-o1" ]'
         msg: "DISTRO_TYPE=test is only supported for MACHINE=t3-gem-o1"
+      # t3-gem-o1 images carry the PowerVR userspace; fail here rather than an
+      # hour into debos.
+      - sh: 'test "{{ .MACHINE }}" != "t3-gem-o1" || test -f {{ .WORKDIR }}/build/graphics/{{ .MACHINE }}/opt/ti-gpu/lib/dri/pvr_dri.so'
+        msg: "GPU userspace missing. Run <task graphics:build MACHINE={{ .MACHINE }}>"
     requires:
       vars:
         - name: MACHINE
