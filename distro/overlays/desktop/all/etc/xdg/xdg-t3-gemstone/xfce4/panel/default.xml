@@ -64,6 +64,7 @@
     </property>
     <property name="plugin-5" type="string" value="launcher">
       <property name="items" type="array">
+        <value type="string" value="com.microsoft.VSCode.desktop"/>
         <value type="string" value="code.desktop"/>
       </property>
     </property>
