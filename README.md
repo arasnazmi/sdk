@@ -79,7 +79,15 @@ user@host:$ devbox shell
 
 The AM67A SoC carries a PowerVR Rogue GPU. Its kernel driver (`pvrsrvkm`), firmware and closed IMG userspace libraries are installed by the SDK, but the piece that connects them to OpenGL ES — Mesa's `pvr_dri.so` — only exists in TI's patched Mesa. Without it GLES silently falls back to `llvmpipe`, the software rasterizer.
 
-`task graphics:build` cross compiles that Mesa against the target rootfs ABI and installs it into an **isolated prefix**, `/opt/ti-gpu`. The image's own Mesa, its Xorg session and its desktop stay on the stock software path; only applications that opt in use the GPU. Opting in is a wrapper:
+`task graphics:build` cross compiles that Mesa against the target rootfs ABI and installs it into an **isolated prefix**, `/opt/ti-gpu`, next to the image's own Mesa. It is registered with glvnd as an EGL vendor, so programs find it on their own wherever the GPU can be used and get the system's Mesa everywhere else, such as over VNC.
+
+| Program | How it gets to the GPU |
+|---|---|
+| Desktop (Xorg, xfwm4) | lightdm starts Xorg through `gem-xserver` |
+| Chrome, VS Code | the menu, `google-chrome` and `code` start them through `gem-gpu-app` |
+| EGL / OpenGL ES in a window | nothing to do |
+| EGL on GBM/DRM, without a display server | `gem-gpu-run <command>` |
+| GLX / desktop OpenGL (`glxinfo`, `glxgears`) | not possible, the GPU only does OpenGL ES: `llvmpipe` |
 
 ```bash
 gemstone@t3-gem-o1:$ gem-gpu-info                                  # where the render path stands
@@ -87,11 +95,21 @@ gemstone@t3-gem-o1:$ gem-gpu-run kmscube                           # any EGL/GBM
 gemstone@t3-gem-o1:$ gem-gpu-run env QT_QPA_PLATFORM=eglfs ./app   # a Qt application
 ```
 
-Rendering goes through EGL + GBM/DRM, so it needs DRM master: stop Xorg first, or use a VT that Xorg is not holding. GLX (`glxinfo`, indirect X11 rendering) stays on the system Mesa by design — TI's Mesa is built without GLX.
+`gem-gpu-run` needs DRM master: stop Xorg first, or use a VT that Xorg is not holding.
+
+Measured on a T3 Gemstone O1 with Ubuntu 22.04, 1024x768, no monitor attached, vsync off:
+
+| | Software | GPU |
+|---|---|---|
+| Chrome, animations and scrolling | 16 FPS | **46 FPS** |
+| Chrome, WebGL | not available | works |
+| VS Code, fast scrolling in a file of 20,000 lines | 3 FPS | **12 FPS** |
+
+To put the desktop back on software rendering, create `/etc/gemstone/no-gpu-desktop` and restart lightdm. Debian 11 images have no GPU support, TI's libraries need glibc 2.34. Neither do images that CI builds, because it does not run `task graphics:build`.
 
 ### Kiosk session backend
 
-Because there is no GLX, an Xorg kiosk session renders on the CPU whatever else is installed. The kiosk image instead runs the application straight on DRM/KMS with no display server, selected by `KIOSK_BACKEND` in `/etc/gemstone/kiosk.conf`:
+The Xorg session of the kiosk image renders on the CPU, it does not use `gem-xserver`. By default the image runs the application straight on DRM/KMS with no display server, selected by `KIOSK_BACKEND` in `/etc/gemstone/kiosk.conf`:
 
 | | `x11` | `eglfs` (default on t3-gem-o1) |
 |---|---|---|
