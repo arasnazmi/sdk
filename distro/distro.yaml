@@ -225,6 +225,23 @@ actions:
     script: scripts/t3-gem-o1/install-firmware.sh {{ $workdir }} $ROOTDIR
 
 {{ if eq $ci "false" }}
+  - action: apt
+    description: EGL and GLES entry points, and the libraries that TI's Mesa is linked against
+    recommends: false
+    packages:
+      - libegl1
+      - libexpat1
+      - libgles2
+      - libx11-xcb1
+      - libxcb-dri2-0
+      - libxcb-dri3-0
+      - libxcb-present0
+      - libxcb-randr0
+      - libxcb-sync1
+      - libxcb-xfixes0
+      - libxshmfence1
+      - libzstd1
+
   - action: run
     description: Install PowerVR GPU userspace (TI mesa-pvr) into /opt/ti-gpu
     chroot: false
@@ -250,10 +267,11 @@ actions:
 
 {{ if eq $type "desktop" }}
   - action: recipe
-    description: Desktop post-install (firefox, vscode, icon cache)
+    description: Desktop post-install (browser, vscode, icon cache)
     recipe: distro-desktop.yaml
     variables:
       arch: {{ $arch }}
+      machine: {{ $machine }}
       phase: postinstall
 {{ end }}
 

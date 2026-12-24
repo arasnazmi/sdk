@@ -1,20 +1,36 @@
 #!/bin/bash
 
-# Runs a command against the PowerVR GPU instead of the software rasterizer.
-#
-# TI's Mesa lives in an isolated prefix (/opt/ti-gpu) so that the system Mesa and
-# the Xorg session keep working untouched. That prefix is not on the default
-# loader path, which is what this wrapper supplies.
+# Runs a program that draws straight to the display (EGL on GBM/DRM) on the
+# PowerVR GPU instead of the software rasterizer.
 #
 #   gem-gpu-run kmscube
 #   gem-gpu-run env QT_QPA_PLATFORM=eglfs ./my-qt-app
+#   gem-gpu-run --check && echo "this session can use the GPU"
 #
-# It renders through EGL + GBM/DRM, so it needs DRM master: stop Xorg first, or
-# run it on a VT that Xorg is not holding.
+# Programs in a desktop window do not need this: EGL finds TI's Mesa on its own
+# through /usr/share/glvnd/egl_vendor.d. GBM has no such lookup, and TI's DRI
+# driver refuses any libgbm but its own, so that one library is put first here.
+#
+# GBM needs DRM master: stop the desktop first (systemctl stop lightdm).
 
 set -euo pipefail
 
 TI_GPU_PREFIX=/opt/ti-gpu
+
+if [ $# -eq 0 ]; then
+    echo "usage: gem-gpu-run --check | <command> [args...]" >&2
+    exit 2
+fi
+
+if [ "$1" = "--check" ]; then
+    [ -f "$TI_GPU_PREFIX/lib/dri/pvr_dri.so" ] || exit 1
+    # Opened rather than tested with -r/-w, which passes where open() is refused
+    (: <>/dev/dri/renderD128) 2>/dev/null || exit 1
+    # An X server without DRI3, such as the VNC one, cannot show GPU buffers
+    # (not grep -q: it would quit early and make xdpyinfo, so pipefail, fail)
+    [ -z "${DISPLAY:-}" ] || xdpyinfo 2>/dev/null | grep -w DRI3 >/dev/null
+    exit
+fi
 
 if [ ! -f "$TI_GPU_PREFIX/lib/dri/pvr_dri.so" ]; then
     echo "gem-gpu-run: $TI_GPU_PREFIX/lib/dri/pvr_dri.so not found;" >&2
@@ -22,12 +38,5 @@ if [ ! -f "$TI_GPU_PREFIX/lib/dri/pvr_dri.so" ]; then
     exit 1
 fi
 
-if [ $# -eq 0 ]; then
-    echo "usage: gem-gpu-run <command> [args...]" >&2
-    exit 2
-fi
-
-exec env \
-    LD_LIBRARY_PATH="$TI_GPU_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-    LIBGL_DRIVERS_PATH="$TI_GPU_PREFIX/lib/dri" \
-    "$@"
+export LD_LIBRARY_PATH="$TI_GPU_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$@"

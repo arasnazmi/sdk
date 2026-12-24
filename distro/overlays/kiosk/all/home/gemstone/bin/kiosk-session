@@ -17,9 +17,9 @@ if [ "${KIOSK_BACKEND:-x11}" = "eglfs" ]; then
     # tidss has no cursor plane; without this Qt logs a failure every frame.
     export QT_QPA_EGLFS_HIDECURSOR=1
 
-    # Route the application through the PowerVR stack on images that ship it.
-    # Re-exec once, guarded, so the wrapper cannot recurse.
-    if [ -z "${KIOSK_GPU_WRAPPED:-}" ] && command -v gem-gpu-run >/dev/null; then
+    # Route the application through the PowerVR stack on images that ship it, the
+    # others draw on the CPU. Re-exec once, guarded, so the wrapper cannot recurse.
+    if [ -z "${KIOSK_GPU_WRAPPED:-}" ] && gem-gpu-run --check 2>/dev/null; then
         export KIOSK_GPU_WRAPPED=1
         exec gem-gpu-run "$(readlink -f "$0")"
     fi

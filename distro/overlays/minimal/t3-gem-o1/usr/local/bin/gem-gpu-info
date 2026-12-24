@@ -71,29 +71,35 @@ fi
 echo
 echo "6. GL renderer"
 renderer=""
-if command -v kmscube >/dev/null; then
-    # kmscube prints the GL strings before it starts drawing. It takes over the
-    # display for a moment, and needs DRM master. Only the GL block has a
-    # 'renderer:' line, so no need to bracket the section.
-    #
-    # Preferred over es2_info: Ubuntu's mesa-utils ships the X11 build of
-    # es2_info, which opens an X display before it ever looks at EGL_PLATFORM
-    # and so reports nothing on an EGLFS/GBM system.
+if [ -n "${DISPLAY:-}" ]; then
+    # Inside a desktop session: what a program in a window gets
+    # (not grep -q: it would quit early and make xdpyinfo, so pipefail, fail)
+    if ! xdpyinfo 2>/dev/null | grep -w DRI3 >/dev/null; then
+        info "X display $DISPLAY has no DRI3, programs on it render on the CPU"
+        info "(expected over VNC; otherwise see 'glamor' in /var/log/Xorg.0.log)"
+    fi
+    if command -v es2_info >/dev/null; then
+        renderer=$(timeout 8 es2_info 2>/dev/null | sed -n 's/^GL_RENDERER: *//p' | head -1)
+    else
+        info "es2_info not installed (apt-get install mesa-utils) -- skipped"
+    fi
+elif command -v kmscube >/dev/null; then
+    # Without a display server kmscube draws straight to the panel. It prints the
+    # GL strings before it starts, and needs DRM master.
     renderer=$(timeout 8 gem-gpu-run kmscube 2>&1 \
                | grep -i '^ *renderer:' | tail -1 \
                | cut -d: -f2- | tr -d '"' | sed 's/^ *//;s/ *$//')
+    [ -n "$renderer" ] || info "no answer from kmscube -- is Xorg holding DRM master?"
 else
     info "kmscube not installed (apt-get install kmscube) -- skipped"
 fi
 
-if [ -n "$renderer" ]; then
-    if echo "$renderer" | grep -qi llvmpipe; then
-        fail "$renderer  <- software rasterizer, GPU is NOT in use"
-    else
-        pass "$renderer"
-    fi
-elif command -v kmscube >/dev/null; then
-    fail "no GL renderer reported -- is Xorg holding DRM master?"
+if [ -z "$renderer" ]; then
+    info "no GL renderer reported"
+elif echo "$renderer" | grep -qi llvmpipe; then
+    fail "$renderer  <- software rasterizer, GPU is NOT in use"
+else
+    pass "$renderer"
 fi
 
 echo
