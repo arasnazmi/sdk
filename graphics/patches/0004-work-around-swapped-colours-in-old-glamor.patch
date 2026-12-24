@@ -1,0 +1,116 @@
+egl, gbm: work around swapped colours in older versions of glamor
+
+Before 21.1.14, Xorg's glamor treats 32-bit pixels as RGBA when it runs on
+OpenGL ES, but they are BGRA in memory. This GPU has no desktop OpenGL, so its
+desktop came out with red and blue swapped, and so did the windows of OpenGL ES
+programs inside of it. Screenshots do not show the former, X reads the pixels
+back with the same mistake.
+
+Every buffer that glamor shares with others goes through these two functions.
+With GEM_GLAMOR_SWAP_RB=1 they name the channels the way that such a glamor
+expects. gem-xserver sets it for the Xorg versions that need it: those of Ubuntu
+22.04 and 24.04 and of Debian 12. Debian 13 has the fix.
+
+--- a/src/egl/drivers/dri2/platform_drm.c
++++ b/src/egl/drivers/dri2/platform_drm.c
+@@ -33,10 +33,12 @@
+ #include <string.h>
+ #include <unistd.h>
+ #include <xf86drm.h>
++#include "drm-uapi/drm_fourcc.h"
+ #include <sys/stat.h>
+ #include <sys/types.h>
+ 
+ #include "util/os_file.h"
++#include "util/u_debug.h"
+ 
+ #include "egl_dri2.h"
+ #include "egldevice.h"
+@@ -449,6 +451,57 @@
+    return dri2_surf->back->age;
+ }
+ 
++/* Before 21.1.14, Xorg's glamor treated 32-bit pixels as RGBA when it ran on
++ * OpenGL ES, although X pixels are BGRA in memory. Its own pixmaps were off
++ * consistently, but buffers that others use too, i.e. the screen and those of
++ * DRI3 clients, came out with red and blue swapped. All of these become EGL
++ * images here, so name the channels the way that such a glamor expects them.
++ */
++static __DRIimage *
++dri2_drm_dup_image_swap_rb(struct dri2_egl_display *dri2_dpy, __DRIimage *image,
++                           void *loader_private)
++{
++   const __DRIimageExtension *ext = dri2_dpy->image;
++   int fourcc, width, height, stride, offset, fd, hi, lo;
++   uint64_t modifier = DRM_FORMAT_MOD_INVALID;
++   __DRIimage *swapped;
++   unsigned error;
++
++   if (!ext->queryImage(image, __DRI_IMAGE_ATTRIB_FOURCC, &fourcc))
++      return NULL;
++
++   switch (fourcc) {
++   case DRM_FORMAT_ARGB8888:
++      fourcc = DRM_FORMAT_ABGR8888;
++      break;
++   case DRM_FORMAT_XRGB8888:
++      fourcc = DRM_FORMAT_XBGR8888;
++      break;
++   default:
++      return ext->dupImage(image, loader_private);
++   }
++
++   if (!ext->queryImage(image, __DRI_IMAGE_ATTRIB_WIDTH, &width) ||
++       !ext->queryImage(image, __DRI_IMAGE_ATTRIB_HEIGHT, &height) ||
++       !ext->queryImage(image, __DRI_IMAGE_ATTRIB_STRIDE, &stride))
++      return NULL;
++   if (!ext->queryImage(image, __DRI_IMAGE_ATTRIB_OFFSET, &offset))
++      offset = 0;
++   if (ext->queryImage(image, __DRI_IMAGE_ATTRIB_MODIFIER_UPPER, &hi) &&
++       ext->queryImage(image, __DRI_IMAGE_ATTRIB_MODIFIER_LOWER, &lo))
++      modifier = combine_u32_into_u64(hi, lo);
++   if (!ext->queryImage(image, __DRI_IMAGE_ATTRIB_FD, &fd))
++      return NULL;
++
++   swapped = ext->createImageFromDmaBufs2(
++      dri2_dpy->dri_screen_render_gpu, width, height, fourcc, modifier, &fd, 1,
++      &stride, &offset, __DRI_YUV_COLOR_SPACE_UNDEFINED,
++      __DRI_YUV_RANGE_UNDEFINED, __DRI_YUV_CHROMA_SITING_UNDEFINED,
++      __DRI_YUV_CHROMA_SITING_UNDEFINED, &error, loader_private);
++   close(fd);
++   return swapped;
++}
++
+ static _EGLImage *
+ dri2_drm_create_image_khr_pixmap(_EGLDisplay *disp, _EGLContext *ctx,
+                                  EGLClientBuffer buffer,
+@@ -466,7 +519,12 @@
+ 
+    _eglInitImage(&dri2_img->base, disp);
+ 
+-   dri2_img->dri_image = dri2_dpy->image->dupImage(dri_bo->image, dri2_img);
++   if (debug_get_bool_option("GEM_GLAMOR_SWAP_RB", false))
++      dri2_img->dri_image =
++         dri2_drm_dup_image_swap_rb(dri2_dpy, dri_bo->image, dri2_img);
++   else
++      dri2_img->dri_image =
++         dri2_dpy->image->dupImage(dri_bo->image, dri2_img);
+    if (dri2_img->dri_image == NULL) {
+       free(dri2_img);
+       _eglError(EGL_BAD_ALLOC, "dri2_create_image_khr_pixmap");
+--- a/src/gbm/backends/dri/gbm_dri.c
++++ b/src/gbm/backends/dri/gbm_dri.c
+@@ -894,6 +894,13 @@
+          dri->image->destroyImage(image);
+          return NULL;
+       }
++      /* Undo what platform_drm.c did for glamor: the memory holds BGRA */
++      if (debug_get_bool_option("GEM_GLAMOR_SWAP_RB", false)) {
++         if (gbm_format == GBM_FORMAT_ABGR8888)
++            gbm_format = GBM_FORMAT_ARGB8888;
++         else if (gbm_format == GBM_FORMAT_XBGR8888)
++            gbm_format = GBM_FORMAT_XRGB8888;
++      }
+       break;
+    }
+ 

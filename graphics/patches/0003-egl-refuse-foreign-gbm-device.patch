@@ -1,0 +1,69 @@
+egl: refuse a gbm_device that another libgbm created
+
+This Mesa is installed as a second glvnd vendor next to the one of the
+distribution, and is asked first. A program that uses the system's libgbm would
+get its gbm_device read with the struct layout of this build, and crash: Xorg
+does when it is started without /opt/ti-gpu/lib in its library path.
+
+Return no display in that case. glvnd then asks the system's Mesa, which
+renders on the CPU as it did before.
+
+--- a/src/egl/main/egldisplay.c
++++ b/src/egl/main/egldisplay.c
+@@ -32,6 +32,7 @@
+  */
+ 
+ #include <assert.h>
++#include <limits.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #ifdef _WIN32
+@@ -61,6 +62,7 @@
+ #include <wayland-client.h>
+ #endif
+ #ifdef HAVE_DRM_PLATFORM
++#include <dlfcn.h>
+ #include <gbm.h>
+ #endif
+ #ifdef HAVE_WINDOWS_PLATFORM
+@@ -562,6 +564,27 @@
+ #endif /* HAVE_XCB_PLATFORM */
+ 
+ #ifdef HAVE_DRM_PLATFORM
++/* A gbm_device is only usable with the libgbm of the same Mesa build, which is
++ * the one installed next to this library.
++ */
++static bool
++_eglIsOwnGbm(struct gbm_device *native_display)
++{
++   /* The first member of every gbm_device points to its gbm_create_device() */
++   void *create = native_display ? *(void **)native_display
++                                 : (void *)gbm_create_device;
++   char gbm_path[PATH_MAX], egl_path[PATH_MAX];
++   Dl_info gbm, egl;
++
++   if (!dladdr(create, &gbm) || !dladdr((void *)_eglIsOwnGbm, &egl) ||
++       !realpath(gbm.dli_fname, gbm_path) || !realpath(egl.dli_fname, egl_path))
++      return false;
++
++   *strrchr(gbm_path, '/') = '\0';
++   *strrchr(egl_path, '/') = '\0';
++   return strcmp(gbm_path, egl_path) == 0;
++}
++
+ _EGLDisplay *
+ _eglGetGbmDisplay(struct gbm_device *native_display,
+                   const EGLAttrib *attrib_list)
+@@ -569,6 +592,12 @@
+    _EGLDisplay *dpy;
+    _EGLDevice *dev = NULL;
+ 
++   /* Leave it to the next glvnd vendor */
++   if (!_eglIsOwnGbm(native_display)) {
++      _eglLog(_EGL_DEBUG, "gbm_device of another libgbm, not handling it");
++      return NULL;
++   }
++
+    /* This platform recognizes only EXT_explicit_device */
+    if (attrib_list) {
+       for (int i = 0; attrib_list[i] != EGL_NONE; i += 2) {

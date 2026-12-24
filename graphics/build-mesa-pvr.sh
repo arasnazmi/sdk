@@ -9,7 +9,8 @@
 # exists to get away from, and dropping it drops the libLLVM dependency with it.
 #
 # The result is installed into an isolated prefix (/opt/ti-gpu) so the rootfs keeps
-# its own Mesa and its Xorg session untouched -- see the gem-gpu-run wrapper.
+# its own Mesa. libEGL is built as a glvnd vendor library, which lets both exist
+# side by side -- see distro/scripts/t3-gem-o1/install-graphics.sh.
 
 set -euo pipefail
 
@@ -55,6 +56,10 @@ for patch in "${PATCHES[@]}"; do
     # lines, which git rejects as corrupt and Yocto's own patch tool accepts.
     patch -d "$SRCDIR" -p1 --batch --forward --silent -i "$PATCHDIR/$patch"
 done
+for patch in "$(dirname "$CROSSFILE")"/../patches/*.patch; do
+    echo "    applying ${patch##*/}"
+    patch -d "$SRCDIR" -p1 --batch --forward --silent -i "$patch"
+done
 
 echo ">>> Configuring"
 rm -rf "$BUILDDIR" "$STAGEDIR/opt"
@@ -66,10 +71,11 @@ meson setup "$BUILDDIR" "$SRCDIR" \
     -Dvulkan-drivers= \
     -Dllvm=disabled \
     -Dshared-glapi=enabled \
-    -Dglvnd=false \
+    -Dglvnd=true \
+    -Dglvnd-vendor-name=tipvr \
     -Dglx=disabled \
-    -Ddri3=disabled \
-    -Dplatforms= \
+    -Ddri3=enabled \
+    -Dplatforms=x11 \
     -Degl=enabled \
     -Dgbm=enabled \
     -Dgles1=enabled \
@@ -100,6 +106,19 @@ DESTDIR="$STAGEDIR" meson install -C "$BUILDDIR" --quiet
 # The headers and .pc files are only useful when cross building against this
 # prefix, which the SDK does not do -- keep them out of the image.
 rm -rf "$STAGEDIR/opt/ti-gpu/include" "$STAGEDIR/opt/ti-gpu/lib/pkgconfig"
+
+# Mesa writes a bare library name into the glvnd vendor file, which only works
+# for a library on the default loader path. install-graphics.sh links this file
+# into /usr/share/glvnd/egl_vendor.d.
+rm -rf "$STAGEDIR/opt/ti-gpu/share/glvnd"
+cat > "$STAGEDIR/opt/ti-gpu/egl_vendor.json" << EOF
+{
+    "file_format_version" : "1.0.0",
+    "ICD" : {
+        "library_path" : "/opt/ti-gpu/lib/libEGL_tipvr.so.0"
+    }
+}
+EOF
 
 DRI="$STAGEDIR/opt/ti-gpu/lib/dri/pvr_dri.so"
 if [ ! -f "$DRI" ]; then

@@ -135,6 +135,18 @@ RUN sed -i 's|^deb http|deb [arch=amd64] http|' /etc/apt/sources.list && \
         python3-mako \
         libdrm-dev:arm64 \
         libexpat1-dev:arm64 \
+        libglvnd-dev:arm64 \
+        libx11-dev:arm64 \
+        libx11-xcb-dev:arm64 \
+        libxcb-dri2-0-dev:arm64 \
+        libxcb-dri3-dev:arm64 \
+        libxcb-present-dev:arm64 \
+        libxcb-randr0-dev:arm64 \
+        libxcb-shm0-dev:arm64 \
+        libxcb-sync-dev:arm64 \
+        libxcb-xfixes0-dev:arm64 \
+        libxrandr-dev:arm64 \
+        libxshmfence-dev:arm64 \
         libzstd-dev:arm64 \
         zlib1g-dev:arm64
 

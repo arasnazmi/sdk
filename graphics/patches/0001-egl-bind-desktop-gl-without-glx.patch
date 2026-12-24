@@ -1,0 +1,23 @@
+egl: let desktop OpenGL be bound when GLX is disabled
+
+Without GLX, meson.build also drops desktop OpenGL from EGL, and
+eglBindAPI(EGL_OPENGL_API) fails. glvnd does not look at that: it accepts the
+call because the system Mesa, another vendor, supports it. The next
+eglCreateContext() then arrives here with OpenGL ES still bound and returns an
+OpenGL ES 1 context, on which eglMakeCurrent() fails.
+
+With the API bound, eglCreateContext() fails instead, since the driver has no
+desktop OpenGL. That is what callers expect before they try OpenGL ES. Xorg's
+glamor for one stays unaccelerated without this.
+
+--- a/meson.build
++++ b/meson.build
+@@ -532,7 +532,7 @@
+   error('-Degl-native-platform does not specify an enabled platform')
+ endif
+ 
+-if with_egl and with_opengl and with_glx != 'disabled'
++if with_egl and with_opengl
+    pre_args += '-DEGL_WITH_OPENGL'
+ endif
+ 

@@ -1,0 +1,58 @@
+egl/x11: add configs for 32-bit visuals
+
+RGBA configs were only offered for the 24-bit visuals. At depth 32 the alpha
+channel was not looked for, only the first visual was considered, and a config
+that differs from an earlier one in nothing but its visual was dropped as a
+duplicate.
+
+Chrome and Electron open their windows with a 32-bit visual when a compositor
+runs, which is always the case on Xfce. They take any of the ~30 that Xorg has
+and then need an EGL config for exactly that one. Finding none, they composite
+every page on the CPU.
+
+The new configs come last, so programs that pick the first match still get an
+opaque window.
+
+--- a/src/egl/drivers/dri2/platform_x11.c
++++ b/src/egl/drivers/dri2/platform_x11.c
+@@ -797,7 +797,10 @@
+       visuals = xcb_depth_visuals(d.data);
+ 
+       for (int i = 0; i < xcb_depth_visuals_length(d.data); i++) {
+-         if (class_added[visuals[i]._class])
++         /* One visual of each class will do, except at depth 32: programs look
++          * for the config of the very visual that their window has.
++          */
++         if (class_added[visuals[i]._class] && d.data->depth != 32)
+             continue;
+ 
+          class_added[visuals[i]._class] = EGL_TRUE;
+@@ -828,6 +831,15 @@
+                0,
+             };
+ 
++            /* What is left of a 32-bit visual is its alpha channel. */
++            if (d.data->depth == 32) {
++               unsigned int alpha_mask =
++                  ~(visuals[i].red_mask | visuals[i].green_mask |
++                    visuals[i].blue_mask);
++               rgba_shifts[3] = ffs(alpha_mask) - 1;
++               rgba_sizes[3] = util_bitcount(alpha_mask);
++            }
++
+             dri2_conf =
+                dri2_add_config(disp, config, config_count + 1, surface_type,
+                                config_attrs, rgba_shifts, rgba_sizes);
+--- a/src/egl/drivers/dri2/egl_dri2.c
++++ b/src/egl/drivers/dri2/egl_dri2.c
+@@ -337,6 +337,10 @@
+    if (!_eglMatchConfig(conf, criteria))
+       return EGL_FALSE;
+ 
++   /* EGL ignores this attribute when matching, but X11 has several visuals */
++   if (conf->NativeVisualID != criteria->NativeVisualID)
++      return EGL_FALSE;
++
+    return EGL_TRUE;
+ }
+ 

@@ -16,6 +16,10 @@ cmake      = 'cmake'
 [built-in options]
 c_args     = ['-O2', '-g0']
 cpp_args   = ['-O2', '-g0']
+# The libraries live outside the default loader path and have to find each other
+# without LD_LIBRARY_PATH, which would leak into every child process.
+c_link_args   = ['-Wl,-rpath,/opt/ti-gpu/lib']
+cpp_link_args = ['-Wl,-rpath,/opt/ti-gpu/lib']
 
 [properties]
 needs_exe_wrapper = true
