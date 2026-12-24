@@ -1,0 +1,22 @@
+#!/bin/bash
+
+# X server command of lightdm: Xorg with 2D acceleration (glamor) on the PowerVR
+# GPU. Without the library path, or without the GPU userspace in the image, Xorg
+# finds the system's Mesa and draws on the CPU.
+#
+# To get back to software rendering:
+#   sudo mkdir -p /etc/gemstone && sudo touch /etc/gemstone/no-gpu-desktop
+#   sudo systemctl restart lightdm
+
+if [ ! -e /etc/gemstone/no-gpu-desktop ]; then
+    export LD_LIBRARY_PATH=/opt/ti-gpu/lib
+
+    # glamor swaps red and blue on OpenGL ES before 21.1.14, TI's Mesa undoes it
+    # (graphics/patches/0004-*)
+    patch_level=$(/usr/bin/X -version 2>&1 | sed -n 's/^X.Org X Server \(1\.\)\?21\.1\.\([0-9]*\).*/\2/p')
+    if [ -n "$patch_level" ] && [ "$patch_level" -lt 14 ]; then
+        export GEM_GLAMOR_SWAP_RB=1
+    fi
+fi
+
+exec /usr/bin/X "$@"

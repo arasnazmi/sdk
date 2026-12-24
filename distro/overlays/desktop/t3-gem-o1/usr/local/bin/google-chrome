@@ -1,0 +1,2 @@
+#!/bin/sh
+exec gem-gpu-app /usr/bin/google-chrome-stable "$@"

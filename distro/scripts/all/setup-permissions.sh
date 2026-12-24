@@ -15,6 +15,12 @@ if [[ "$DISTRO_TYPE" == "desktop" ]]; then
     chmod +x /usr/local/bin/set-system-keyboard-layout
     chmod +x /usr/local/bin/set-system-language
     chmod +x /usr/local/bin/xfce4-popup-applicationsmenu
+
+    # Shipped by the t3-gem-o1 overlay only
+    if [[ -f /usr/local/bin/gem-xserver ]]; then
+        chmod +x /usr/local/bin/gem-xserver /usr/local/bin/gem-gpu-app
+        chmod +x /usr/local/bin/google-chrome /usr/local/bin/code
+    fi
 fi
 
 if [[ "$DISTRO_TYPE" == "kiosk" ]]; then

@@ -1,0 +1,20 @@
+#!/bin/bash
+
+# Starts a Chromium or Electron program, on the GPU if this session can use it:
+#
+#   gem-gpu-app /usr/bin/google-chrome-stable https://t3gemstone.org
+#
+# These programs ask for desktop OpenGL by default, which this GPU does not have,
+# and then draw everything on the CPU. Over VNC they still have to. Without a
+# display, as in "code --install-extension" over SSH, there is nothing to draw.
+
+set -euo pipefail
+
+program="$1"
+shift
+
+if [ -n "${DISPLAY:-}" ] && gem-gpu-run --check; then
+    set -- --use-angle=gles-egl "$@"
+fi
+
+exec "$program" "$@"

@@ -73,6 +73,13 @@ actions:
     packages: [ software-properties-common ]
 {{ end }}
 
+{{ if eq $machine "t3-gem-o1" }}
+  - action: apt
+    description: For gem-gpu-info, gem-gpu-run and install-gpu-launchers.sh
+    recommends: false
+    packages: [ desktop-file-utils, mesa-utils, x11-utils ]
+{{ end }}
+
   - action: run
     description: Install PiXflat theme from deb
     chroot: true
@@ -107,13 +114,27 @@ actions:
 
 {{ if eq $phase "postinstall" }}
 
+{{ if eq $machine "t3-gem-o1" }}
+  - action: run
+    description: Install Chrome, which can use this board's OpenGL ES only GPU
+    chroot: true
+    script: scripts/custom/install-chrome.sh
+{{ else }}
   - action: run
     chroot: true
     script: scripts/custom/install-firefox.sh
+{{ end }}
 
   - action: run
     chroot: true
     script: scripts/custom/install-vscode.sh
+
+{{ if eq $machine "t3-gem-o1" }}
+  - action: run
+    description: Start Chrome and VS Code on the GPU from the menu
+    chroot: true
+    script: scripts/custom/install-gpu-launchers.sh
+{{ end }}
 
   - action: run
     description: Create icon cache

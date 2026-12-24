@@ -75,6 +75,7 @@
     <Exclude>
       <Or>
         <Filename>firefox.desktop</Filename>
+        <Filename>google-chrome.desktop</Filename>
       </Or>
     </Exclude>
 	</Menu>
