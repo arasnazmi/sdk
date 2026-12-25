@@ -31,7 +31,7 @@ install-graphics.sh links this one to where it looks.
    test('gbm-abi-check', abi_check, suite : ['gbm'])
 --- /dev/null
 +++ b/src/gbm/backends/dri/tidss_gbm.c
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,81 @@
 +/*
 + * SPDX-License-Identifier: MIT
 + *
@@ -48,6 +48,7 @@ install-graphics.sh links this one to where it looks.
 +
 +#include "gbmint.h"
 +#include "util/macros.h"
++#include "util/u_debug.h"
 +
 +extern const struct gbm_backend gbm_dri_backend;
 +
@@ -75,12 +76,26 @@ install-graphics.sh links this one to where it looks.
 +   return strcmp(strrchr(exe, '/') + 1, "Xorg") == 0;
 +}
 +
++/* The EGL of the distribution cannot use a device of this backend. That is the
++ * EGL a program gets when software rendering is asked for.
++ */
++static bool
++is_software_wanted(void)
++{
++   const char *vendors = getenv("__EGL_VENDOR_LIBRARY_FILENAMES");
++
++   return debug_get_bool_option("LIBGL_ALWAYS_SOFTWARE", false) ||
++          debug_get_bool_option("GBM_ALWAYS_SOFTWARE", false) ||
++          (vendors && !strstr(vendors, "tipvr") && !strstr(vendors, "ti-gpu"));
++}
++
 +static struct gbm_device *
 +tidss_create_device(int fd, uint32_t gbm_backend_version)
 +{
 +   /* What gbm_dri.c asserts. Every libgbm since Mesa 22.0 has this version. */
 +   if (gbm_core.v0.core_version != GBM_BACKEND_ABI_VERSION ||
-+       gbm_backend_version != GBM_BACKEND_ABI_VERSION || is_unprepared_xorg())
++       gbm_backend_version != GBM_BACKEND_ABI_VERSION || is_unprepared_xorg() ||
++       is_software_wanted())
 +      return NULL;
 +
 +   return gbm_dri_backend.v0.create_device(fd, gbm_backend_version);

@@ -1,0 +1,128 @@
+egl: leave displays without a GPU to the next vendor
+
+This Mesa is asked before the one of the distribution and has no software
+driver. glvnd stays with the first vendor that returns a display, so accepting
+one that cannot be initialized breaks the program: in a VNC session, on an Xorg
+without glamor, without access to the render node, or with
+LIBGL_ALWAYS_SOFTWARE=1.
+
+Return no display in those cases, and glvnd asks the system's Mesa, which
+renders on the CPU.
+
+--- a/src/egl/main/egldisplay.c
++++ b/src/egl/main/egldisplay.c
+@@ -33,6 +33,7 @@
+ 
+ #include <assert.h>
+ #include <limits.h>
++#include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #ifdef _WIN32
+@@ -68,6 +69,13 @@
+ #ifdef HAVE_WINDOWS_PLATFORM
+ #include <windows.h>
+ #endif
++#ifdef HAVE_X11_PLATFORM
++#include <X11/Xlib-xcb.h>
++#include <xcb/dri3.h>
++#endif
++#include <xf86drm.h>
++#include "loader/loader.h"
++#include "util/u_debug.h"
+ 
+ /**
+  * Map build-system platform names to platform types.
+@@ -236,6 +244,80 @@
+    return memcmp(a, b, na * sizeof(a[0])) == 0 ? EGL_TRUE : EGL_FALSE;
+ }
+ 
++/* The X server hands out the GPU through DRI3. Xvnc and an Xorg without glamor
++ * do not have it.
++ */
++static bool
++_eglX11HasDri3(_EGLPlatformType plat, void *plat_dpy)
++{
++#ifdef HAVE_X11_PLATFORM
++   const xcb_query_extension_reply_t *dri3;
++   xcb_connection_t *conn;
++   bool present;
++
++   if (!plat_dpy)
++      conn = xcb_connect(NULL, NULL);
++   else if (plat == _EGL_PLATFORM_X11)
++      conn = XGetXCBConnection(plat_dpy);
++   else
++      conn = plat_dpy;
++
++   dri3 = xcb_connection_has_error(conn)
++             ? NULL
++             : xcb_get_extension_data(conn, &xcb_dri3_id);
++   present = dri3 && dri3->present;
++
++   if (!plat_dpy)
++      xcb_disconnect(conn);
++
++   return present;
++#else
++   return false;
++#endif
++}
++
++/* Whether this process may open the render node of the GPU */
++static bool
++_eglCanOpenGpu(void)
++{
++   for (int minor = 128; minor < 192; minor++) {
++      char path[32];
++      snprintf(path, sizeof(path), DRM_RENDER_DEV_NAME, DRM_DIR_NAME, minor);
++
++      int fd = loader_open_device(path);
++      if (fd < 0)
++         continue;
++
++      drmVersionPtr version = drmGetVersion(fd);
++      bool found = version && strcmp(version->name, "pvr") == 0;
++      drmFreeVersion(version);
++      close(fd);
++      if (found)
++         return true;
++   }
++
++   return false;
++}
++
++/* There is no software driver in this build. A display that it could only fail
++ * to initialize has to be left to the next glvnd vendor.
++ */
++static bool
++_eglIsUsable(_EGLPlatformType plat, void *plat_dpy)
++{
++   switch (plat) {
++   case _EGL_PLATFORM_X11:
++   case _EGL_PLATFORM_XCB:
++      return !debug_get_bool_option("LIBGL_ALWAYS_SOFTWARE", false) &&
++             _eglX11HasDri3(plat, plat_dpy);
++   case _EGL_PLATFORM_SURFACELESS:
++      return !debug_get_bool_option("LIBGL_ALWAYS_SOFTWARE", false) &&
++             _eglCanOpenGpu();
++   default:
++      return true;
++   }
++}
++
+ /**
+  * Find the display corresponding to the specified native display, or create a
+  * new one. EGL 1.5 says:
+@@ -270,6 +352,11 @@
+ 
+    /* create a new display */
+    assert(!disp);
++   if (!_eglIsUsable(plat, plat_dpy)) {
++      _eglLog(_EGL_DEBUG, "no GPU for this display, not handling it");
++      goto out;
++   }
++
+    disp = calloc(1, sizeof(_EGLDisplay));
+    if (!disp)
+       goto out;
