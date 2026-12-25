@@ -1,1 +1,2 @@
 GSK_RENDERER=cairo
+WLR_RENDERER=pixman
