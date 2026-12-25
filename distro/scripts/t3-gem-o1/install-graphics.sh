@@ -22,11 +22,13 @@ GPU_PREFIX="$WORKDIR/build/graphics/t3-gem-o1/opt/ti-gpu"
 VENDOR_DIR="$ROOTDIR/usr/share/glvnd/egl_vendor.d"
 GBM_DIR="$ROOTDIR/usr/lib/aarch64-linux-gnu/gbm"
 
-if [ ! -f "$GPU_PREFIX/lib/dri/pvr_dri.so" ]; then
-    echo "ERROR: $GPU_PREFIX/lib/dri/pvr_dri.so missing." >&2
-    echo "       Run 'task graphics:build MACHINE=t3-gem-o1' first." >&2
-    exit 1
-fi
+for file in lib/dri/pvr_dri.so lib/tidss_gbm.so egl_vendor.json; do
+    if [ ! -f "$GPU_PREFIX/$file" ]; then
+        echo "ERROR: $GPU_PREFIX/$file missing or from an older version." >&2
+        echo "       Run 'task graphics:build MACHINE=t3-gem-o1' first." >&2
+        exit 1
+    fi
+done
 
 # TI's closed libraries are linked against glibc 2.34, Debian 11 has 2.31
 if ! grep -qaF 'GLIBC_2.34' "$ROOTDIR/lib/aarch64-linux-gnu/libc.so.6"; then
