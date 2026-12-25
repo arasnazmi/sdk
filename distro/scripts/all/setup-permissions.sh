@@ -19,7 +19,7 @@ if [[ "$DISTRO_TYPE" == "desktop" ]]; then
     # Shipped by the t3-gem-o1 overlay only
     if [[ -f /usr/local/bin/gem-xserver ]]; then
         chmod +x /usr/local/bin/gem-xserver /usr/local/bin/gem-gpu-app
-        chmod +x /usr/local/bin/google-chrome /usr/local/bin/code
+        chmod +x /usr/local/bin/google-chrome /usr/local/bin/gem-gpu-code
     fi
 fi
 

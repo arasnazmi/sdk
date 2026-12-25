@@ -1,0 +1,3 @@
+// The code package deletes /usr/local/bin/code whenever it is installed or
+// upgraded. Put the link to the GPU wrapper back.
+DPkg::Post-Invoke { "if [ -x /usr/bin/code ] && [ ! -e /usr/local/bin/code ]; then ln -sf gem-gpu-code /usr/local/bin/code; fi"; };
