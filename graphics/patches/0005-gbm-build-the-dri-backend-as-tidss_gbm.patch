@@ -1,0 +1,100 @@
+gbm: build the DRI backend as tidss_gbm.so as well
+
+A program that draws straight to the display opens it with the libgbm of the
+distribution, and that one cannot load pvr_dri.so. Such programs only got to the
+GPU with /opt/ti-gpu/lib in their library path.
+
+libgbm does look for external backends though, by the name of the kernel driver.
+install-graphics.sh links this one to where it looks.
+
+--- a/src/gbm/meson.build
++++ b/src/gbm/meson.build
+@@ -65,6 +65,19 @@
+   install : true,
+ )
+ 
++# The same driver as a backend for the libgbm of the distribution, see tidss_gbm.c
++shared_library(
++  'tidss_gbm',
++  files('backends/dri/gbm_dri.c', 'backends/dri/tidss_gbm.c'),
++  name_prefix : '',
++  include_directories : incs_gbm,
++  link_args : [ld_args_gc_sections],
++  link_with : libloader,
++  dependencies : [deps_gbm, dep_dl, dep_thread, idep_mesautil, idep_xmlconfig],
++  gnu_symbol_visibility : 'hidden',
++  install : true,
++)
++
+ if with_tests
+   abi_check = executable('gbm_abi_check', 'main/gbm_abi_check.c')
+   test('gbm-abi-check', abi_check, suite : ['gbm'])
+--- /dev/null
++++ b/src/gbm/backends/dri/tidss_gbm.c
+@@ -0,0 +1,66 @@
++/*
++ * SPDX-License-Identifier: MIT
++ *
++ * Makes the DRI backend available to the libgbm of the distribution, which looks
++ * for a backend named after the kernel driver of the device it is given: for the
++ * display of this SoC that is tidss_gbm.so. If this backend turns the device
++ * down, that libgbm goes on with its own one and renders on the CPU.
++ */
++
++#include <stdbool.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++#include "gbmint.h"
++#include "util/macros.h"
++
++extern const struct gbm_backend gbm_dri_backend;
++
++/* gbm_dri.c expects it from libgbm */
++struct gbm_core gbm_core;
++
++/* The one symbol that libgbm looks up */
++PUBLIC const struct gbm_backend *
++GBM_GET_BACKEND_PROC(const struct gbm_core *core);
++
++/* glamor needs GEM_GLAMOR_SWAP_RB=1 or 0, depending on the version of Xorg. An
++ * Xorg that was started without either, so not through gem-xserver, would mix up
++ * red and blue. It keeps rendering on the CPU instead.
++ */
++static bool
++is_unprepared_xorg(void)
++{
++   char exe[4096];
++   ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
++
++   if (len <= 0 || getenv("GEM_GLAMOR_SWAP_RB"))
++      return false;
++
++   exe[len] = '\0';
++   return strcmp(strrchr(exe, '/') + 1, "Xorg") == 0;
++}
++
++static struct gbm_device *
++tidss_create_device(int fd, uint32_t gbm_backend_version)
++{
++   /* What gbm_dri.c asserts. Every libgbm since Mesa 22.0 has this version. */
++   if (gbm_core.v0.core_version != GBM_BACKEND_ABI_VERSION ||
++       gbm_backend_version != GBM_BACKEND_ABI_VERSION || is_unprepared_xorg())
++      return NULL;
++
++   return gbm_dri_backend.v0.create_device(fd, gbm_backend_version);
++}
++
++static const struct gbm_backend tidss_backend = {
++   .v0.backend_version = GBM_BACKEND_ABI_VERSION,
++   .v0.backend_name = "tidss",
++   .v0.create_device = tidss_create_device,
++};
++
++const struct gbm_backend *
++GBM_GET_BACKEND_PROC(const struct gbm_core *core)
++{
++   gbm_core = *core;
++   return &tidss_backend;
++}

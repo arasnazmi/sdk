@@ -86,10 +86,10 @@ if [ -n "${DISPLAY:-}" ]; then
 elif command -v kmscube >/dev/null; then
     # Without a display server kmscube draws straight to the panel. It prints the
     # GL strings before it starts, and needs DRM master.
-    renderer=$(timeout 8 gem-gpu-run kmscube 2>&1 \
+    renderer=$(timeout 8 kmscube 2>&1 \
                | grep -i '^ *renderer:' | tail -1 \
                | cut -d: -f2- | tr -d '"' | sed 's/^ *//;s/ *$//')
-    [ -n "$renderer" ] || info "no answer from kmscube -- is Xorg holding DRM master?"
+    [ -n "$renderer" ] || info "no answer from kmscube -- no monitor, or is Xorg holding DRM master?"
 else
     info "kmscube not installed (apt-get install kmscube) -- skipped"
 fi

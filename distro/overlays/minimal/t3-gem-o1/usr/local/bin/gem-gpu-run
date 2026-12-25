@@ -1,17 +1,17 @@
 #!/bin/bash
 
-# Runs a program that draws straight to the display (EGL on GBM/DRM) on the
-# PowerVR GPU instead of the software rasterizer.
+# Tells whether the current session can use the PowerVR GPU:
+#
+#   gem-gpu-run --check && echo "it can"
+#
+# or runs a program with TI's Mesa first in its library path:
 #
 #   gem-gpu-run kmscube
-#   gem-gpu-run env QT_QPA_PLATFORM=eglfs ./my-qt-app
-#   gem-gpu-run --check && echo "this session can use the GPU"
 #
-# Programs in a desktop window do not need this: EGL finds TI's Mesa on its own
-# through /usr/share/glvnd/egl_vendor.d. GBM has no such lookup, and TI's DRI
-# driver refuses any libgbm but its own, so that one library is put first here.
-#
-# GBM needs DRM master: stop the desktop first (systemctl stop lightdm).
+# Programs do not need the latter to get to the GPU. Those in a window find TI's
+# Mesa through glvnd, those that draw straight to the display through libgbm, see
+# install-graphics.sh in the SDK. The difference is that this one reports an
+# image without GPU support, where a program would silently render on the CPU.
 
 set -euo pipefail
 

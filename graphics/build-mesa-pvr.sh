@@ -50,6 +50,7 @@ fi
 # Reapply from a pristine SRCREV every time so repeated runs stay idempotent.
 echo ">>> Preparing $SRCDIR at $SRCREV"
 git -C "$SRCDIR" checkout -f "$SRCREV"
+git -C "$SRCDIR" clean -fdq
 for patch in "${PATCHES[@]}"; do
     echo "    applying $patch"
     # GNU patch, not 'git apply': some of these carry unpadded blank context

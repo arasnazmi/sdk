@@ -79,23 +79,17 @@ user@host:$ devbox shell
 
 The AM67A SoC carries a PowerVR Rogue GPU. Its kernel driver (`pvrsrvkm`), firmware and closed IMG userspace libraries are installed by the SDK, but the piece that connects them to OpenGL ES — Mesa's `pvr_dri.so` — only exists in TI's patched Mesa. Without it GLES silently falls back to `llvmpipe`, the software rasterizer.
 
-`task graphics:build` cross compiles that Mesa against the target rootfs ABI and installs it into an **isolated prefix**, `/opt/ti-gpu`, next to the image's own Mesa. It is registered with glvnd as an EGL vendor, so programs find it on their own wherever the GPU can be used and get the system's Mesa everywhere else, such as over VNC.
+`task graphics:build` cross compiles that Mesa against the target rootfs ABI and installs it into an **isolated prefix**, `/opt/ti-gpu`, next to the image's own Mesa. It is registered with glvnd and libgbm, so programs find it on their own wherever the GPU can be used and get the system's Mesa everywhere else, such as over VNC. **There is nothing to run or to set up:**
 
 | Program | How it gets to the GPU |
 |---|---|
 | Desktop (Xorg, xfwm4) | lightdm starts Xorg through `gem-xserver` |
 | Chrome, VS Code | the menu, `google-chrome` and `code` start them through `gem-gpu-app` |
 | EGL / OpenGL ES in a window | nothing to do |
-| EGL on GBM/DRM, without a display server | `gem-gpu-run <command>` |
+| EGL on GBM/DRM, straight to the display (`kmscube`, Qt with `QT_QPA_PLATFORM=eglfs`) | nothing to do, but the desktop has to be stopped: `sudo systemctl stop lightdm` |
 | GLX / desktop OpenGL (`glxinfo`, `glxgears`) | not possible, the GPU only does OpenGL ES: `llvmpipe` |
 
-```bash
-gemstone@t3-gem-o1:$ gem-gpu-info                                  # where the render path stands
-gemstone@t3-gem-o1:$ gem-gpu-run kmscube                           # any EGL/GBM program
-gemstone@t3-gem-o1:$ gem-gpu-run env QT_QPA_PLATFORM=eglfs ./app   # a Qt application
-```
-
-`gem-gpu-run` needs DRM master: stop Xorg first, or use a VT that Xorg is not holding.
+If something seems to render on the CPU, `gem-gpu-info` checks the GPU step by step and shows where it fails.
 
 Measured on a T3 Gemstone O1 with Ubuntu 22.04, 1024x768, no monitor attached, vsync off:
 
