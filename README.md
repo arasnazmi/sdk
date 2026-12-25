@@ -49,8 +49,8 @@ user@host:$ devbox shell
 🚀 distrobox:workdir> task yocto:build MACHINE=intel-corei7-64
 
 # Build the PowerVR GPU userspace (TI mesa-pvr)
-# Note: only 't3-gem-o1' for now; required by its task distro:build
-# Note: takes a few minutes
+# Note: only for 't3-gem-o1', whose distro cannot be packed without it
+# Note: takes a few minutes, repeat it after changes in graphics/
 🚀 distrobox:workdir> task graphics:build MACHINE=t3-gem-o1
 
 # Pack Distro
@@ -77,52 +77,22 @@ user@host:$ devbox shell
 
 # GPU Acceleration (T3 Gemstone O1)
 
-The AM67A SoC carries a PowerVR Rogue GPU. Its kernel driver (`pvrsrvkm`), firmware and closed IMG userspace libraries are installed by the SDK, but the piece that connects them to OpenGL ES — Mesa's `pvr_dri.so` — only exists in TI's patched Mesa. Without it GLES silently falls back to `llvmpipe`, the software rasterizer.
+The PowerVR GPU needs TI's patched Mesa. `task graphics:build` cross compiles it into `build/graphics/t3-gem-o1` and `task distro:build` installs it into the image, under `/opt/ti-gpu`. There is nothing to run or to set up on the board.
 
-`task graphics:build` cross compiles that Mesa against the target rootfs ABI and installs it into an **isolated prefix**, `/opt/ti-gpu`, next to the image's own Mesa. It is registered with glvnd and libgbm, so programs find it on their own wherever the GPU can be used and get the system's Mesa everywhere else, such as over VNC. **There is nothing to run or to set up:**
+If you set up the SDK before this was added, fetch the new repository and rebuild the Docker image once. The cross build needs packages that the old image does not have:
 
-| Program | How it gets to the GPU |
-|---|---|
-| Desktop (Xorg, xfwm4) | lightdm starts Xorg through `gem-xserver` |
-| Chrome, VS Code | the menu, `google-chrome` and `code` start them through `gem-gpu-app` |
-| EGL / OpenGL ES in a window | nothing to do |
-| EGL on GBM/DRM, straight to the display (`kmscube`, Qt with `QT_QPA_PLATFORM=eglfs`) | nothing to do, but the desktop has to be stopped: `sudo systemctl stop lightdm` |
-| GLX / desktop OpenGL (`glxinfo`, `glxgears`) | not possible, the GPU only does OpenGL ES: `llvmpipe` |
+```bash
+📦 devbox:sdk> task fetch
+📦 devbox:sdk> task destroy
+📦 devbox:sdk> task box
+```
 
-If something seems to render on the CPU, `gem-gpu-info` checks the GPU step by step and shows where it fails.
+These images are packed without GPU support and render on the CPU:
 
-Measured on a T3 Gemstone O1 with Ubuntu 22.04, 1024x768, no monitor attached, vsync off:
+- Debian 11 (`bullseye`), because TI's libraries need glibc 2.34
+- the ones that CI builds, because it does not run `task graphics:build`
 
-| | Software | GPU |
-|---|---|---|
-| Chrome, animations and scrolling | 16 FPS | **46 FPS** |
-| Chrome, WebGL | not available | works |
-| VS Code, fast scrolling in a file of 20,000 lines | 3 FPS | **12 FPS** |
-
-To put the desktop back on software rendering, create `/etc/gemstone/no-gpu-desktop` and restart lightdm. Debian 11 images have no GPU support, TI's libraries need glibc 2.34. Neither do images that CI builds, because it does not run `task graphics:build`.
-
-### Kiosk session backend
-
-The Xorg session of the kiosk image renders on the CPU, it does not use `gem-xserver`. By default the image runs the application straight on DRM/KMS with no display server, selected by `KIOSK_BACKEND` in `/etc/gemstone/kiosk.conf`:
-
-| | `x11` | `eglfs` (default on t3-gem-o1) |
-|---|---|---|
-| Session | Xorg + openbox | none, the app owns the panel |
-| Toolkits | any | Qt only |
-| Qt Quick / QML | software | **GPU** |
-| native EGL/GL | software | **GPU** |
-| QtWidgets | works | **black screen** — driver bug, see below |
-
-The example kiosk application (`~/bin/kiosk`) is Qt Quick for this reason. Measured on a T3 Gemstone O1, same application on the 1024x600 DSI panel, 4x Cortex-A53 @1.4 GHz:
-
-| | App CPU | Xorg CPU | App RSS |
-|---|---|---|---|
-| `x11` — llvmpipe | 82% | 3.0% | 130 MB |
-| `eglfs` — PowerVR | **7%** | — | 62 MB |
-
-The toolkit is the same in both rows, so that difference is the GPU. For reference the previous QtWidgets version of the example cost 74% under `x11`; moving to Qt Quick is what makes the GPU reachable, not what makes it cheap.
-
-**The QtWidgets caveat:** under `eglfs` a QtWidgets window stays black. Qt reports no error — it selects the mode correctly and keeps flipping buffers — but the texture it uploads from the widget backingstore never reaches the screen. The same application renders correctly under llvmpipe, so the fault is in the PowerVR userspace, not in Qt's configuration. Set `KIOSK_BACKEND=x11` for a QtWidgets application, or for anything that is not Qt.
+The kiosk image runs its application without a display server, which works for Qt Quick and for programs that use EGL directly. For anything else, such as QtWidgets, set `KIOSK_BACKEND=x11` in `distro/overlays/kiosk/t3-gem-o1/etc/gemstone/kiosk.conf` before you pack the image.
 
 # Configuration of Kernel and U-Boot
 
